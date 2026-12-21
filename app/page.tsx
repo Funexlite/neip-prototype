@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { getJson } from '../lib/api';
-import { METRICS, colorFor } from '../lib/metrics';
+import { METRICS, colorFor, formatValue } from '../lib/metrics';
 import type { Indicator, IndicatorsResponse, MetricKey, ProjectCollection, Summary } from '../lib/types';
 import RankingChart from '../components/RankingChart';
 import CompareChart from '../components/CompareChart';
@@ -114,6 +114,21 @@ export default function Dashboard() {
   const selectedData = selected
     .map((c) => indicators.data.find((d) => d.state_code === c))
     .filter((d): d is Indicator => Boolean(d));
+  // Summary figures follow the selected indicator.
+  const key = metric.key;
+  const valid = indicators.data.filter((d) => d[key] !== null && d[key] !== undefined);
+  const popTotal = valid.reduce((sum, d) => sum + d.population_millions, 0);
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const simpleAvg = valid.length ? round1(valid.reduce((sum, d) => sum + d[key], 0) / valid.length) : null;
+  const weightedAvg = popTotal > 0
+    ? round1(valid.reduce((sum, d) => sum + d[key] * d.population_millions, 0) / popTotal)
+    : null;
+  const highest = valid.reduce<Indicator | null>((best, d) => (!best || d[key] > best[key] ? d : best), null);
+  const lowest = valid.reduce<Indicator | null>((best, d) => (!best || d[key] < best[key] ? d : best), null);
+  const tiedHigh = highest ? valid.filter((d) => d[key] === highest[key]).length - 1 : 0;
+  const tiedLow = lowest ? valid.filter((d) => d[key] === lowest[key]).length - 1 : 0;
+  const label = metric.label.toLowerCase();
+
   const sortBy = (key: SortKey) =>
     setSort((s) => ({ key, dir: s.key === key && s.dir === 'asc' ? 'desc' : 'asc' }));
   const ariaSort = (key: SortKey): 'ascending' | 'descending' | 'none' =>
@@ -131,20 +146,24 @@ export default function Dashboard() {
 
       <section className="kpis" aria-label="National summary">
         <div className="kpi">
-          <span className="kpi-label">Access, weighted by invented population</span>
-          <span className="kpi-value">{summary.population_weighted_access}%</span>
+          <span className="kpi-label">{metric.label}, weighted by invented population</span>
+          <span className="kpi-value">{formatValue(weightedAvg, metric)}</span>
         </div>
         <div className="kpi">
           <span className="kpi-label">Average of states</span>
-          <span className="kpi-value">{summary.simple_avg_access}%</span>
+          <span className="kpi-value">{formatValue(simpleAvg, metric)}</span>
         </div>
         <div className="kpi">
-          <span className="kpi-label">Highest access</span>
-          <span className="kpi-value">{summary.highest?.state} <small>{summary.highest?.value}%</small></span>
+          <span className="kpi-label">Highest {label}</span>
+          <span className="kpi-value">
+            {highest?.state} <small>{formatValue(highest?.[key], metric)}{tiedHigh > 0 ? ` · +${tiedHigh} tied` : ''}</small>
+          </span>
         </div>
         <div className="kpi">
-          <span className="kpi-label">Lowest access</span>
-          <span className="kpi-value">{summary.lowest?.state} <small>{summary.lowest?.value}%</small></span>
+          <span className="kpi-label">Lowest {label}</span>
+          <span className="kpi-value">
+            {lowest?.state} <small>{formatValue(lowest?.[key], metric)}{tiedLow > 0 ? ` · +${tiedLow} tied` : ''}</small>
+          </span>
         </div>
         <div className="kpi">
           <span className="kpi-label">Mini-grid sites</span>
